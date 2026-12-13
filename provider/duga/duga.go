@@ -2,7 +2,9 @@ package duga
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"path"
 	"strings"
@@ -250,7 +252,13 @@ func (duga *DUGA) SearchMovie(keyword string) (results []*model.MovieSearchResul
 		wg.Wait()
 	})
 
-	err = c.Visit(fmt.Sprintf(searchURL, keyword))
+	// Retry a dropped search connection once. Leave HTTP errors to the caller.
+	target := fmt.Sprintf(searchURL, keyword)
+	err = c.Visit(target)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		time.Sleep(300 * time.Millisecond)
+		err = c.Visit(target)
+	}
 	return
 }
 
