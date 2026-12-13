@@ -16,6 +16,7 @@ import (
 	"github.com/metatube-community/metatube-sdk-go/engine/providerid"
 	"github.com/metatube-community/metatube-sdk-go/model"
 	mt "github.com/metatube-community/metatube-sdk-go/provider"
+	"github.com/metatube-community/metatube-sdk-go/provider/av-league"
 	"github.com/metatube-community/metatube-sdk-go/provider/gfriends"
 )
 
@@ -117,22 +118,32 @@ func (e *Engine) SearchActorAll(keyword string, fallback bool) (results []*model
 		mu sync.Mutex
 		wg sync.WaitGroup
 	)
+	// Keep existing actor IDs stable when the primary search succeeds.
+	var backup mt.ActorProvider
+	search := func(provider mt.ActorProvider) {
+		matches, err := e.searchActor(keyword, provider, fallback)
+		if err != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, result := range matches {
+			if result.IsValid() {
+				results = append(results, result)
+			}
+		}
+	}
 	for _, provider := range e.actorProviders.Iterator() {
-		wg.Add(1)
-		go func(provider mt.ActorProvider) {
-			defer wg.Done()
-			if innerResults, innerErr := e.searchActor(keyword, provider, fallback); innerErr == nil {
-				for _, result := range innerResults {
-					if result.IsValid() /* validation check */ {
-						mu.Lock()
-						results = append(results, result)
-						mu.Unlock()
-					}
-				}
-			} // ignore error
-		}(provider)
+		if provider.Name() == avleague.Name {
+			backup = provider
+			continue
+		}
+		wg.Go(func() { search(provider) })
 	}
 	wg.Wait()
+	if len(results) == 0 && backup != nil {
+		search(backup)
+	}
 
 	sort.SliceStable(results, func(i, j int) bool {
 		return e.MustGetActorProviderByName(results[i].Provider).Priority() >

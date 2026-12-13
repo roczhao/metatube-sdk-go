@@ -2,7 +2,7 @@
 
 package engine
 
-// Register experimental providers except AV-LEAGUE, now enabled by default.
+// Register experimental providers. Actor search already imports AV-LEAGUE.
 
 import (
 	_ "github.com/metatube-community/metatube-sdk-go/provider/avbase"
