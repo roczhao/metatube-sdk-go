@@ -3,7 +3,9 @@ package engine
 import (
 	goerr "errors"
 	"fmt"
+	"os"
 	"sort"
+	"strings"
 	"sync"
 
 	"golang.org/x/text/language"
@@ -114,6 +116,14 @@ func (e *Engine) SearchActor(keyword, name string, fallback bool) ([]*model.Acto
 }
 
 func (e *Engine) SearchActorAll(keyword string, fallback bool) (results []*model.ActorSearchResult, err error) {
+	// A reviewed mapping takes precedence even when the image provider is up.
+	if id := reviewedActor(keyword); id != "" {
+		info, err := e.leagueProfile(keyword, id)
+		if err != nil {
+			return nil, err
+		}
+		return []*model.ActorSearchResult{info.ToSearchResult()}, nil
+	}
 	var (
 		mu sync.Mutex
 		wg sync.WaitGroup
@@ -152,6 +162,54 @@ func (e *Engine) SearchActorAll(keyword string, fallback bool) (results []*model
 	return
 }
 
+func reviewedActor(name string) string {
+	for line := range strings.SplitSeq(os.Getenv("ROC_AV_ACTORS"), ";") {
+		if key, id, ok := strings.Cut(line, "="); ok && key == name && key != "" {
+			return id
+		}
+	}
+	return ""
+}
+
+func exactActorID(name string, matches []*model.ActorSearchResult) string {
+	var id string
+	for _, m := range matches {
+		if m == nil || m.Name != name || m.Provider != avleague.Name || m.ID == "" {
+			continue
+		}
+		if id != "" && id != m.ID {
+			return ""
+		}
+		id = m.ID
+	}
+	return id
+}
+
+func (e *Engine) leagueProfile(name, id string) (*model.ActorInfo, error) {
+	p, err := e.GetActorProviderByName(avleague.Name)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		matches, err := e.searchActor(name, p, false)
+		if err != nil {
+			return nil, err
+		}
+		id = exactActorID(name, matches)
+		if id == "" {
+			return nil, mt.ErrInfoNotFound
+		}
+	}
+	info, err := e.getActorInfoByProviderID(p, id, true)
+	if err != nil {
+		return nil, err
+	}
+	if info.Name != name || info.ID != id {
+		return nil, mt.ErrInfoNotFound
+	}
+	return info, nil
+}
+
 func (e *Engine) getActorInfoFromDB(provider mt.ActorProvider, id string) (*model.ActorInfo, error) {
 	info := &model.ActorInfo{}
 	err := e.db. // Exact match here.
@@ -169,12 +227,29 @@ func (e *Engine) getActorInfoWithCallback(provider mt.ActorProvider, id string, 
 		}
 	}()
 	if provider.Name() == gfriends.Name {
-		return provider.GetActorInfoByID(id)
+		base, err := provider.GetActorInfoByID(id)
+		if err != nil || base == nil {
+			return base, err
+		}
+		// Retain the provider key to avoid creating a second person on refresh.
+		if profile, lookupErr := e.leagueProfile(base.Name, reviewedActor(base.Name)); lookupErr == nil {
+			enriched := *profile
+			enriched.Provider, enriched.ID, enriched.Homepage, enriched.Images = base.Provider, base.ID, base.Homepage, base.Images
+			if strings.TrimSpace(base.Summary) != "" {
+				enriched.Summary = base.Summary
+			}
+			return &enriched, nil
+		}
+		return base, nil
 	}
 	defer func() {
 		// gfriends actor image injection for JAV actor providers.
 		if err == nil && info != nil && provider.Language() == language.Japanese {
-			if gInfo, gErr := e.MustGetActorProviderByName(gfriends.Name).GetActorInfoByID(info.Name); gErr == nil && len(gInfo.Images) > 0 {
+			gf, lookupErr := e.GetActorProviderByName(gfriends.Name)
+			if lookupErr != nil {
+				return
+			}
+			if gInfo, gErr := gf.GetActorInfoByID(info.Name); gErr == nil && gInfo != nil && len(gInfo.Images) > 0 {
 				info.Images = append(gInfo.Images, info.Images...)
 			}
 		}
