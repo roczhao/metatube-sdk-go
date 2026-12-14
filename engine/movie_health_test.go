@@ -150,3 +150,17 @@ func TestMovieCooldownAndLimit(t *testing.T) {
 		h.release("sample")
 	})
 }
+
+func TestSDDMAutomaticGuard(t *testing.T) {
+	e := sampleEngine(sampleMovie{name: "unrelated", number: "SDDM-552-AI", priority: 100}, sampleMovie{name: "other", number: "PYM-444", priority: 100})
+	if rows, err := e.SearchMovieAll("SDDM-174.mp4", false); !errors.Is(err, mt.ErrInfoNotFound) || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	if rows, err := e.SearchMovieAllContext(context.Background(), "SDDM-174", false, true); err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	e.movieProviders.Set("disc", sampleMovie{name: "disc", number: "SDDM-174", priority: 1})
+	if rows, err := e.SearchMovieAll("sddm-174", false); err != nil || len(rows) != 1 || rows[0].Provider != "disc" {
+		t.Fatal(rows, err)
+	}
+}

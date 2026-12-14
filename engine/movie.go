@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -85,6 +86,8 @@ func (e *Engine) SearchMovie(keyword, name string, fallback bool) ([]*model.Movi
 	return e.searchMovie(keyword, provider, fallback)
 }
 
+var sddmCatalog = regexp.MustCompile(`(?i)^sddm[-_]?([0-9]{3,4})$`)
+
 // SearchMovieAll searches the keyword from all providers.
 func (e *Engine) SearchMovieAll(keyword string, fallback bool) (results []*model.MovieSearchResult, err error) {
 	return e.SearchMovieAllContext(context.Background(), keyword, fallback, false)
@@ -109,7 +112,12 @@ func (e *Engine) SearchMovieAllContext(ctx context.Context, keyword string, fall
 		results = msr.AsSlice()
 		// post-processing
 		ps := new(slices.WeightedSlice[*model.MovieSearchResult, float64])
+		// Automatic clients take the first result even when only unrelated titles match.
+		sddm := sddmCatalog.FindStringSubmatch(keyword)
 		for _, result := range results {
+			if !full && sddm != nil && !strings.EqualFold(result.Number, "SDDM-"+sddm[1]) {
+				continue
+			}
 			if !result.IsValid() /* validation check */ {
 				continue
 			}

@@ -121,6 +121,11 @@ func (fz *FANZA) getHomepagesByID(id string) []string {
 }
 
 func (fz *FANZA) GetMovieInfoByID(id string) (info *model.MovieInfo, err error) {
+	if sddmSKU.MatchString(id) {
+		if restored, restoreErr := fz.restoreDisc(id); restored != nil || errors.Is(restoreErr, ErrRegionNotAvailable) {
+			return restored, restoreErr
+		}
+	}
 	for _, homepage := range fz.getHomepagesByID(id) {
 		if info, err = fz.GetMovieInfoByURL(homepage); errors.Is(err, ErrRegionNotAvailable) || err == nil && info.IsValid() {
 			return
@@ -157,7 +162,13 @@ func (fz *FANZA) GetMovieInfoByURL(rawURL string) (*model.MovieInfo, error) {
 	if IsVideoURL(rawURL) {
 		return fz.getDigitalMovieInfoByURL(rawURL)
 	}
-	return fz.getMonoMovieInfoByURL(rawURL)
+	info, err := fz.getMonoMovieInfoByURL(rawURL)
+	if err == nil {
+		if cid, parseErr := fz.ParseMovieIDFromURL(rawURL); parseErr == nil {
+			bindDisc(cid, info)
+		}
+	}
+	return info, err
 }
 
 func (fz *FANZA) getDigitalMovieInfoByURL(rawURL string) (*model.MovieInfo, error) {
@@ -570,7 +581,7 @@ func (fz *FANZA) NormalizeMovieKeyword(keyword string) string {
 	return strings.ToLower(keyword) /* FANZA prefers lowercase */
 }
 
-func (fz *FANZA) SearchMovie(keyword string) ([]*model.MovieSearchResult, error) {
+func (fz *FANZA) searchRaw(keyword string) ([]*model.MovieSearchResult, error) {
 	if strings.Contains(keyword, "-") {
 		if results, err := fz.searchMovieNext(strings.Replace(keyword,
 			/* FANZA cannot search hyphened number */
