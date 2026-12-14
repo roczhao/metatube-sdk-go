@@ -2,6 +2,7 @@ package fanza
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/metatube-community/metatube-sdk-go/model"
@@ -78,6 +79,7 @@ func (fz *FANZA) SearchMovie(keyword string) ([]*model.MovieSearchResult, error)
 	if len(exact) == 0 && detailErr != nil {
 		return nil, detailErr
 	}
+	sort.SliceStable(exact, func(i, j int) bool { return originalFirst(exact[i].ID, exact[j].ID) })
 	return exact, nil
 }
 
@@ -93,4 +95,9 @@ func (fz *FANZA) restoreDisc(sku string) (*model.MovieInfo, error) {
 		}
 	}
 	return fz.resolveDiscs(rows, sku)
+}
+
+// Keep both releases while preferring the original over DOD for auto-selection.
+func originalFirst(a, b string) bool {
+	return !strings.HasSuffix(a, "dod") && strings.HasSuffix(b, "dod")
 }

@@ -26,3 +26,9 @@ func TestSDDMDiscIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestSDDMOriginalFirst(t *testing.T) {
+	if !originalFirst("1sd015", "1sd015dod") || originalFirst("1sd015dod", "1sd015") || originalFirst("1sd015", "1sd015") {
+		t.Fatal("unexpected disc priority")
+	}
+}
