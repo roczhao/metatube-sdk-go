@@ -22,6 +22,7 @@ type searchQuery struct {
 	Q        string `form:"q" binding:"required"`
 	Provider string `form:"provider"`
 	Fallback bool   `form:"fallback"`
+	Full     bool   `form:"full"`
 }
 
 func getSearch(app *engine.Engine, typ searchType) gin.HandlerFunc {
@@ -59,7 +60,7 @@ func getSearch(app *engine.Engine, typ searchType) gin.HandlerFunc {
 			if isValidURL {
 				results, err = app.GetMovieInfoByURL(query.Q, true /* always lazy */)
 			} else if searchAll {
-				results, err = app.SearchMovieAll(query.Q, query.Fallback)
+				results, err = app.SearchMovieAllContext(c.Request.Context(), query.Q, query.Fallback, query.Full)
 			} else {
 				results, err = app.SearchMovie(query.Q, query.Provider, query.Fallback)
 			}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -248,7 +249,28 @@ func (ab *AVBase) NormalizeMovieKeyword(keyword string) string {
 	return strings.ToUpper(keyword)
 }
 
+var paddedCID = regexp.MustCompile(`^[0-9]{0,4}[a-zA-Z]{2,10}00[0-9]{3}$`)
+
 func (ab *AVBase) SearchMovie(keyword string) (results []*model.MovieSearchResult, err error) {
+	results, err = ab.searchWorks(keyword)
+	if err != nil || len(results) > 0 || !paddedCID.MatchString(keyword) {
+		return
+	}
+	// Emby may supply a FANZA content ID instead of the catalog number.
+	number := fanza.ParseNumber(keyword)
+	matches, err := ab.searchWorks(number)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range matches {
+		if strings.EqualFold(m.Number, number) {
+			results = append(results, m)
+		}
+	}
+	return
+}
+
+func (ab *AVBase) searchWorks(keyword string) (results []*model.MovieSearchResult, err error) {
 	buildID, err := ab.GetBuildID()
 	if err != nil {
 		return
@@ -262,7 +284,10 @@ func (ab *AVBase) SearchMovie(keyword string) (results []*model.MovieSearchResul
 				Works []workResponse `json:"works"`
 			} `json:"pageProps"`
 		}{}
-		if json.Unmarshal(r.Body, &data) == nil {
+		if err = json.Unmarshal(r.Body, &data); err == nil && data.PageProps.Works == nil {
+			err = provider.ErrIncompleteMetadata
+		}
+		if err == nil {
 			for _, work := range data.PageProps.Works {
 				sort.SliceStable(work.Products, func(i, j int) bool {
 					return work.Products[i].Source > work.Products[j].Source
@@ -297,7 +322,9 @@ func (ab *AVBase) SearchMovie(keyword string) (results []*model.MovieSearchResul
 		}
 	})
 
-	err = c.Visit(fmt.Sprintf(searchAPIURL, buildID, url.QueryEscape(keyword)))
+	if visitErr := c.Visit(fmt.Sprintf(searchAPIURL, buildID, url.QueryEscape(keyword))); visitErr != nil {
+		err = visitErr
+	}
 	return
 }
 

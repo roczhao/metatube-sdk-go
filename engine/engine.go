@@ -23,10 +23,11 @@ const (
 )
 
 type Engine struct {
-	db      *gorm.DB
-	name    string
-	timeout time.Duration
-	fetcher *fetch.Fetcher
+	searchHealth movieHealth
+	db           *gorm.DB
+	name         string
+	timeout      time.Duration
+	fetcher      *fetch.Fetcher
 	// Engine Logger
 	logger *log.Logger
 	// Name:Config Case-Insensitive Map

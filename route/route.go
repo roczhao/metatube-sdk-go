@@ -55,6 +55,7 @@ func New(app *engine.Engine, v auth.Validator) *gin.Engine {
 	}
 
 	private := r.Group("/v1", authentication(v))
+	private.GET("/providers/stats", func(c *gin.Context) { c.JSON(http.StatusOK, app.MovieSearchStats()) })
 	{
 		db := private.Group("/db")
 		{

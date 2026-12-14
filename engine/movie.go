@@ -1,11 +1,9 @@
 package engine
 
 import (
-	"fmt"
+	"context"
 	"sort"
 	"strings"
-	"sync"
-	"time"
 
 	"gorm.io/gorm/clause"
 
@@ -35,7 +33,7 @@ func (e *Engine) searchMovieFromDB(keyword string, provider mt.MovieProvider, al
 	}
 	if err == nil {
 		for _, info := range infos {
-			if !info.IsValid() {
+			if !info.IsValid() || (all && !e.IsMovieProvider(info.Provider)) {
 				// normally it is valid, but just in case.
 				continue
 			}
@@ -87,70 +85,16 @@ func (e *Engine) SearchMovie(keyword, name string, fallback bool) ([]*model.Movi
 	return e.searchMovie(keyword, provider, fallback)
 }
 
-func (e *Engine) searchMovieAll(keyword string) (results []*model.MovieSearchResult, err error) {
-	type response struct {
-		Results   []*model.MovieSearchResult
-		Error     error
-		Provider  mt.MovieProvider
-		StartTime time.Time
-		EndTime   time.Time
-	}
-	respCh := make(chan response)
-
-	var wg sync.WaitGroup
-	for _, provider := range e.movieProviders.Iterator() {
-		wg.Add(1)
-		// Goroutine started time.
-		startTime := time.Now()
-		// Async searching.
-		go func(provider mt.MovieProvider) {
-			defer wg.Done()
-			innerResults, innerErr := e.searchMovie(keyword, provider, false)
-			respCh <- response{
-				Results:   innerResults,
-				Error:     innerErr,
-				Provider:  provider,
-				StartTime: startTime,
-				EndTime:   time.Now(),
-			}
-		}(provider)
-	}
-	go func() {
-		wg.Wait()
-		// notify when all searching tasks done.
-		close(respCh)
-	}()
-
-	ds := make([]string, 0, e.movieProviders.Len())
-	// response channel.
-	for resp := range respCh {
-		ds = append(ds, func(a, b, c any) string {
-			if c == nil {
-				c = "no error"
-			}
-			return fmt.Sprintf("%s(%s):<%v>", a, b, c)
-		}(
-			resp.Provider.Name(),
-			resp.EndTime.Sub(resp.StartTime),
-			resp.Error,
-		))
-
-		if resp.Error != nil {
-			continue
-		}
-		results = append(results, resp.Results...)
-	}
-
-	e.logger.Printf("Search keyword %s: %s", keyword, strings.Join(ds, " | "))
-	return
-}
-
 // SearchMovieAll searches the keyword from all providers.
 func (e *Engine) SearchMovieAll(keyword string, fallback bool) (results []*model.MovieSearchResult, err error) {
+	return e.SearchMovieAllContext(context.Background(), keyword, fallback, false)
+}
+
+// SearchMovieAllContext allows manual exhaustive queries to bypass the automatic deadline and cooldown.
+func (e *Engine) SearchMovieAllContext(ctx context.Context, keyword string, fallback, full bool) (results []*model.MovieSearchResult, err error) {
 	if keyword = number.Trim(keyword); keyword == "" {
 		return nil, mt.ErrInvalidKeyword
 	}
-
 	defer func() {
 		if err != nil {
 			return
@@ -179,10 +123,19 @@ func (e *Engine) SearchMovieAll(keyword string, fallback bool) (results []*model
 		}
 		// sort by priority.
 		results = ps.SortFunc(sort.Stable).Slice()
+		sort.SliceStable(results, func(i, j int) bool {
+			return strings.EqualFold(keyword, results[i].Number) && !strings.EqualFold(keyword, results[j].Number)
+		})
+		if len(results) == 0 {
+			err = mt.ErrInfoNotFound
+		}
 	}()
 
 	if fallback /* query database for missing results  */ {
 		defer func() {
+			if ctx.Err() != nil {
+				return
+			}
 			if innerResults, innerErr := e.searchMovieFromDB(keyword, nil, true);
 			// ignore DB query error.
 			innerErr == nil && len(innerResults) > 0 {
@@ -194,7 +147,7 @@ func (e *Engine) SearchMovieAll(keyword string, fallback bool) (results []*model
 		}()
 	}
 
-	results, err = e.searchMovieAll(keyword)
+	results, err = e.searchMovieAll(ctx, keyword, full)
 	return
 }
 
@@ -243,6 +196,12 @@ func (e *Engine) getMovieInfoByProviderID(provider mt.MovieProvider, id string, 
 func (e *Engine) GetMovieInfoByProviderID(pid providerid.ProviderID, lazy bool) (*model.MovieInfo, error) {
 	provider, err := e.GetMovieProviderByName(pid.Provider)
 	if err != nil {
+		if lazy && (strings.EqualFold(pid.Provider, "SOD") || strings.EqualFold(pid.Provider, "FC2PPVDB")) && pid.ID != "" {
+			var info model.MovieInfo
+			if dbErr := e.db.Where("provider = ? AND id = ?", strings.ToUpper(pid.Provider), pid.ID).First(&info).Error; dbErr == nil && info.IsValid() && info.ID == pid.ID {
+				return &info, nil
+			}
+		}
 		return nil, err
 	}
 	return e.getMovieInfoByProviderID(provider, pid.ID, lazy)
