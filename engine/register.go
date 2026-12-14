@@ -16,7 +16,6 @@ import (
 	_ "github.com/metatube-community/metatube-sdk-go/provider/fc2"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/fc2db"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/fc2hub"
-	_ "github.com/metatube-community/metatube-sdk-go/provider/fc2ppvdb"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/gcolle"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/getchu"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/gfriends"
@@ -33,6 +32,5 @@ import (
 	_ "github.com/metatube-community/metatube-sdk-go/provider/mywife"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/pacopacomama"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/pcolle"
-	_ "github.com/metatube-community/metatube-sdk-go/provider/sod"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/tokyo-hot"
 )
